@@ -1,0 +1,1306 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Missão Multimodal — Lab 6: CLIP · VQA · MCP</title>
+<style>
+:root{
+  --bg:#070b14; --bg2:#0b1224;
+  --card:rgba(255,255,255,.055); --card2:rgba(255,255,255,.085);
+  --line:rgba(255,255,255,.11);
+  --ink:#eaf0fb; --muted:#94a2bc; --dim:#64748b;
+  --cyan:#22d3ee; --violet:#a78bfa; --magenta:#f472b6; --amber:#fbbf24; --green:#34d399; --red:#fb7185;
+  --r:18px; --maxw:1060px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  line-height:1.55; min-height:100vh; overflow-x:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+/* ---------- animated background ---------- */
+.bgfx{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
+  radial-gradient(1100px 600px at 85% -10%, rgba(167,139,250,.16), transparent 60%),
+  radial-gradient(900px 550px at -10% 30%, rgba(34,211,238,.13), transparent 60%),
+  radial-gradient(800px 500px at 50% 110%, rgba(244,114,182,.10), transparent 60%),
+  linear-gradient(180deg,#070b14 0%,#0a1020 100%);}
+.blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.5;animation:drift 26s ease-in-out infinite alternate}
+.blob.b1{width:420px;height:420px;background:#153e5c;top:-120px;left:-100px}
+.blob.b2{width:380px;height:380px;background:#3b2a63;top:30%;right:-140px;animation-delay:-8s}
+.blob.b3{width:340px;height:340px;background:#5c2a4a;bottom:-120px;left:30%;animation-delay:-15s}
+@keyframes drift{from{transform:translate(0,0) scale(1)}to{transform:translate(60px,40px) scale(1.15)}}
+.grid-lines{position:absolute;inset:0;background-image:linear-gradient(rgba(148,163,184,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(148,163,184,.05) 1px,transparent 1px);background-size:44px 44px;mask-image:radial-gradient(ellipse at 50% 20%,#000 30%,transparent 75%)}
+@media (prefers-reduced-motion:reduce){.blob{animation:none}}
+/* ---------- HUD ---------- */
+header.hud{position:sticky;top:0;z-index:50;background:rgba(7,11,20,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.hud-in{max-width:var(--maxw);margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.4px;white-space:nowrap}
+.brand .logo{width:34px;height:34px;border-radius:10px;background:conic-gradient(from 210deg,var(--cyan),var(--violet),var(--magenta),var(--cyan));display:grid;place-items:center;font-size:17px;box-shadow:0 0 18px rgba(34,211,238,.35)}
+.brand small{display:block;font-size:10px;color:var(--muted);font-weight:600;letter-spacing:1.6px}
+.hud-mid{flex:1;min-width:160px}
+.xpbar{height:10px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;border:1px solid var(--line)}
+.xpbar>i{display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,var(--cyan),var(--violet),var(--magenta));transition:width .6s cubic-bezier(.2,.9,.3,1.2);box-shadow:0 0 12px rgba(167,139,250,.5)}
+.xp-meta{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:3px;font-weight:600}
+.hud-stats{display:flex;gap:8px;align-items:center}
+.chip{font-size:11px;font-weight:800;padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:var(--card);white-space:nowrap}
+.chip.rank{color:var(--amber)}
+.iconbtn{background:var(--card);border:1px solid var(--line);color:var(--ink);width:36px;height:36px;border-radius:11px;font-size:16px;cursor:pointer;display:grid;place-items:center;transition:.2s}
+.iconbtn:hover{background:var(--card2);transform:translateY(-1px)}
+/* ---------- layout ---------- */
+main{max-width:var(--maxw);margin:0 auto;padding:26px 16px 90px}
+.screen{display:none;animation:fadein .45s ease}
+.screen.on{display:block}
+@keyframes fadein{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px;backdrop-filter:blur(6px)}
+.card+.card{margin-top:16px}
+h1{font-size:clamp(1.9rem,5.5vw,3rem);line-height:1.1;letter-spacing:-.5px}
+h2{font-size:clamp(1.3rem,3.6vw,1.7rem);letter-spacing:-.3px;margin-bottom:6px}
+h3{font-size:1.05rem;margin-bottom:8px}
+.sub{color:var(--muted);font-size:.98rem}
+.gradtext{background:linear-gradient(90deg,var(--cyan),var(--violet) 55%,var(--magenta));-webkit-background-clip:text;background-clip:text;color:transparent}
+.kicker{display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:800;letter-spacing:2.2px;color:var(--cyan);text-transform:uppercase;margin-bottom:10px}
+.kicker::before{content:"";width:26px;height:2px;background:linear-gradient(90deg,var(--cyan),transparent)}
+/* ---------- buttons ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:800;font-size:.95rem;padding:12px 22px;border-radius:14px;border:1px solid transparent;cursor:pointer;transition:.18s;color:#07101c;font-family:inherit}
+.btn.primary{background:linear-gradient(135deg,var(--cyan),#67e8f9 45%,var(--violet));box-shadow:0 6px 24px rgba(34,211,238,.25)}
+.btn.primary:hover{transform:translateY(-2px);box-shadow:0 10px 30px rgba(34,211,238,.35)}
+.btn.ghost{background:var(--card);border-color:var(--line);color:var(--ink)}
+.btn.ghost:hover{background:var(--card2)}
+.btn.small{padding:8px 14px;font-size:.82rem;border-radius:11px}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none!important;box-shadow:none!important}
+/* ---------- hub ---------- */
+.missions{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:18px}
+.mcard{position:relative;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;cursor:pointer;transition:.2s;color:var(--ink);font-family:inherit;display:flex;flex-direction:column;gap:8px;min-height:150px}
+.mcard:hover:not(.locked){transform:translateY(-3px);border-color:rgba(34,211,238,.45);background:var(--card2)}
+.mcard.locked{opacity:.5;cursor:not-allowed}
+.mcard.done{border-color:rgba(52,211,153,.4)}
+.mnum{font-size:11px;font-weight:800;letter-spacing:1.8px;color:var(--dim)}
+.mcard h3{margin:0;font-size:1.02rem}
+.mcard p{font-size:.82rem;color:var(--muted);flex:1}
+.mtag{align-self:flex-start;font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:99px;letter-spacing:.6px}
+.mtag.todo{color:var(--cyan);background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.3)}
+.mtag.vqa{color:var(--magenta);background:rgba(244,114,182,.12);border:1px solid rgba(244,114,182,.3)}
+.mtag.mcp{color:var(--violet);background:rgba(167,139,250,.12);border:1px solid rgba(167,139,250,.3)}
+.mtag.fin{color:var(--amber);background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.3)}
+.mstate{position:absolute;top:14px;right:14px;font-size:13px}
+.badges-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.badge{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:19px;background:rgba(255,255,255,.05);border:1px dashed var(--line);filter:grayscale(1);opacity:.35}
+.badge.won{filter:none;opacity:1;border-style:solid;background:rgba(255,255,255,.09);box-shadow:0 0 14px rgba(251,191,36,.25)}
+/* ---------- generic game widgets ---------- */
+.pill-q{display:inline-block;font-size:11px;font-weight:800;letter-spacing:1.4px;color:var(--dim);text-transform:uppercase;margin-bottom:8px}
+.opt{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 16px;margin-bottom:9px;cursor:pointer;color:var(--ink);font-family:inherit;font-size:.93rem;transition:.15s;line-height:1.4}
+.opt:hover:not(:disabled){background:var(--card2);border-color:rgba(34,211,238,.4)}
+.opt.correct{border-color:var(--green);background:rgba(52,211,153,.13)}
+.opt.wrong{border-color:var(--red);background:rgba(251,113,133,.12)}
+.opt.dim{opacity:.55}
+.opt .bar{height:8px;border-radius:99px;background:rgba(255,255,255,.07);margin-top:8px;overflow:hidden}
+.opt .bar>i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--cyan),var(--violet));transition:width .8s ease}
+.opt .score{font-size:11px;color:var(--muted);margin-top:4px;font-weight:700}
+.emobox{font-size:clamp(3rem,9vw,4.6rem);text-align:center;padding:18px 0 6px;filter:drop-shadow(0 8px 24px rgba(34,211,238,.25))}
+.imgcard{max-width:460px;margin:0 auto;background:linear-gradient(160deg,rgba(34,211,238,.10),rgba(167,139,250,.10));border:1px solid var(--line);border-radius:16px;padding:14px;text-align:center}
+.imgcard .cap{font-size:.8rem;color:var(--muted);margin-top:8px}
+.fb{border-radius:14px;padding:14px 16px;margin-top:14px;font-size:.9rem;line-height:1.5;display:none;animation:fadein .35s ease}
+.fb.ok{display:block;background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.35)}
+.fb.no{display:block;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.35)}
+.fb.info{display:block;background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.3)}
+.fb b{color:var(--cyan)}
+.fb.ok b{color:var(--green)} .fb.no b{color:var(--red)}
+.lesson{border-left:3px solid var(--amber);background:rgba(251,191,36,.07);padding:13px 16px;border-radius:0 14px 14px 0;margin-top:14px;font-size:.9rem}
+.lesson b{color:var(--amber)}
+.stagebar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.stagebar .stg-title{display:flex;align-items:center;gap:12px}
+.stg-num{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-weight:900;font-size:1.05rem;background:linear-gradient(135deg,rgba(34,211,238,.18),rgba(167,139,250,.18));border:1px solid var(--line);color:var(--cyan)}
+.progress-dots{display:flex;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.14)}
+.dot.hit{background:var(--green);box-shadow:0 0 8px rgba(52,211,153,.6)}
+.xp-reward{font-size:12px;font-weight:800;color:var(--amber);white-space:nowrap}
+button:disabled{font-family:inherit}
+.slider-wrap{max-width:480px;margin:18px auto 4px}
+.slider-wrap input[type=range]{width:100%;accent-color:var(--cyan);height:34px;cursor:grab}
+.slider-val{text-align:center;font-size:1.5rem;font-weight:900;color:var(--cyan);font-variant-numeric:tabular-nums}
+.vs{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:stretch;margin:14px 0}
+.vs .tok{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-align:center;font-size:.9rem}
+.vs .tok .e{font-size:2.2rem;display:block;margin-bottom:6px}
+.vs .vsx{align-self:center;font-weight:900;color:var(--muted);font-size:1rem;padding:0 4px}
+@media (max-width:560px){.vs{grid-template-columns:1fr}.vs .vsx{justify-self:center}}
+/* matrix game */
+.mx-wrap{overflow-x:auto;padding:6px 2px 14px}
+table.mx{border-collapse:separate;border-spacing:6px;margin:0 auto}
+table.mx th{font-size:.78rem;color:var(--muted);font-weight:700;padding:4px 6px}
+table.mx td button{width:64px;height:46px;border-radius:11px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:800;font-size:.72rem;cursor:pointer;transition:.15s;font-family:inherit}
+table.mx td button:hover{border-color:rgba(34,211,238,.5)}
+table.mx td button.s2{background:rgba(52,211,153,.2);border-color:var(--green);color:#d9fbee}
+table.mx td button.s1{background:rgba(251,191,36,.18);border-color:var(--amber);color:#fff3d6}
+table.mx td button.s0{background:rgba(255,255,255,.03);color:var(--muted)}
+table.mx td button.bad{border-color:var(--red)!important;background:rgba(251,113,133,.25)!important;animation:shake .4s}
+@keyframes shake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+.mx-legend{display:flex;gap:14px;justify-content:center;font-size:.75rem;color:var(--muted);flex-wrap:wrap;margin-bottom:10px}
+.mx-legend i{display:inline-block;width:11px;height:11px;border-radius:4px;margin-right:5px;vertical-align:-1px;border:1px solid var(--line)}
+/* code ordering */
+.codelines{display:flex;flex-direction:column;gap:8px;max-width:620px;margin:12px auto}
+.cline{background:#0d1526;border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8rem;cursor:pointer;transition:.15s;color:#d7e3f8}
+.cline:hover:not(.set){border-color:var(--cyan)}
+.cline.set{border-color:var(--green);background:rgba(52,211,153,.1);cursor:default;color:#a7f3d0}
+.cline.err{animation:shake .4s;border-color:var(--red)}
+.cline .ord{display:inline-block;width:22px;color:var(--dim);font-weight:800}
+.cline.set .ord{color:var(--green)}
+/* pipeline builder */
+.pipe{display:flex;flex-direction:column;gap:8px;max-width:640px;margin:14px auto}
+.pipe-slot{min-height:52px;border:1.5px dashed rgba(255,255,255,.18);border-radius:13px;display:flex;align-items:center;padding:4px 10px;font-size:.85rem;color:var(--dim);transition:.2s}
+.pipe-slot.filled{border-style:solid;border-color:var(--green);background:rgba(52,211,153,.08);color:var(--ink)}
+.pipe-slot .st{width:24px;height:24px;border-radius:50%;background:rgba(52,211,153,.25);color:var(--green);display:grid;place-items:center;font-size:12px;font-weight:900;margin-right:10px;flex-shrink:0}
+.pool{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.pool .blk{background:#0d1526;border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:.84rem;cursor:pointer;transition:.15s;text-align:left;color:var(--ink);font-family:inherit}
+.pool .blk:hover:not(:disabled){border-color:var(--cyan);background:#101b33}
+.pool .blk:disabled{opacity:.28;cursor:not-allowed}
+.pool .blk.err{animation:shake .4s;border-color:var(--red)}
+.blk code,.pipe-slot code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82em;color:var(--cyan)}
+/* match pairs */
+.match-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:720px;margin:14px auto}
+@media (max-width:600px){.match-grid{grid-template-columns:1fr}}
+.match-grid .opt{margin:0}
+/* tier board */
+.tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+@media (max-width:640px){.tiers{grid-template-columns:1fr}}
+.tier{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;min-height:130px}
+.tier h4{font-size:.85rem;margin-bottom:8px;text-align:center}
+.tier .dropzone{display:flex;flex-direction:column;gap:6px}
+.tier .qtag{background:#0d1526;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:.78rem;cursor:pointer;transition:.15s;text-align:left;color:var(--ink);font-family:inherit}
+.tier .qtag.picked{border-color:var(--cyan);background:rgba(34,211,238,.12)}
+.tier .qtag.right{border-color:var(--green);background:rgba(52,211,153,.12)}
+.tier .qtag.wrong{border-color:var(--red);background:rgba(251,113,133,.14);animation:shake .4s}
+.qbank{display:flex;flex-direction:column;gap:8px;min-height:70px}
+.qbank .qtag{background:#0d1526;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:.82rem;cursor:pointer;transition:.15s;text-align:left;color:var(--ink);font-family:inherit}
+.qbank .qtag:hover{border-color:var(--cyan)}
+.qbank .qtag.picked{border-color:var(--cyan);background:rgba(34,211,238,.12);box-shadow:0 0 0 2px rgba(34,211,238,.2)}
+/* betting */
+.betbox{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:620px;margin:14px auto}
+@media (max-width:560px){.betbox{grid-template-columns:1fr}}
+.bet{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:16px;cursor:pointer;transition:.2s;text-align:left;color:var(--ink);font-family:inherit;min-height:120px;display:flex;flex-direction:column;gap:10px}
+.bet:hover:not(:disabled){transform:translateY(-2px);border-color:var(--amber)}
+.bet.picked{border-color:var(--amber);background:rgba(251,191,36,.1);box-shadow:0 0 0 2px rgba(251,191,36,.25)}
+.bet .quote{font-style:italic;font-size:.92rem;flex:1}
+.bet .stake{font-size:11px;color:var(--amber);font-weight:800}
+/* checklist */
+.check{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:13px;padding:12px 14px;margin-bottom:9px;cursor:pointer;transition:.15s}
+.check:hover{background:var(--card2)}
+.check input{width:19px;height:19px;accent-color:var(--green);margin-top:2px;flex-shrink:0;cursor:pointer}
+.check span{font-size:.88rem}
+.check.done{border-color:rgba(52,211,153,.4)}
+.check.done span{color:#b9f3d9}
+/* reflection */
+.refl{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:12px;background:var(--card)}
+.refl .rq{padding:14px 16px;font-size:.9rem;cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center;font-family:inherit;color:var(--ink);width:100%;text-align:left;background:none;border:none}
+.refl .rq:hover{background:var(--card2)}
+.refl .ra{display:none;padding:0 16px 14px;font-size:.86rem;color:#c7d5ec;border-top:1px dashed var(--line)}
+.refl.open .ra{display:block;padding-top:12px}
+.refl .rq .tg{flex-shrink:0;font-size:11px;font-weight:800;color:var(--cyan);letter-spacing:.5px}
+/* kit drawer */
+.drawer{position:fixed;inset:0;z-index:80;display:none}
+.drawer.open{display:block}
+.drawer .veil{position:absolute;inset:0;background:rgba(3,6,12,.66);backdrop-filter:blur(4px)}
+.drawer .panel{position:absolute;top:0;right:0;height:100%;width:min(660px,100%);background:#0a0f1e;border-left:1px solid var(--line);overflow-y:auto;padding:22px;animation:slidein .3s ease}
+@keyframes slidein{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
+.kit-item{border:1px solid var(--line);border-radius:14px;margin-bottom:14px;overflow:hidden;background:var(--card)}
+.kit-item .kh{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;font-weight:800;font-size:.9rem;font-family:inherit;color:var(--ink);background:none;border:none;width:100%;text-align:left}
+.kit-item .kh:hover{background:var(--card2)}
+.kit-item .kh .ar{transition:.25s;color:var(--cyan)}
+.kit-item.open .kh .ar{transform:rotate(90deg)}
+.kit-item .kb{display:none;padding:0 12px 12px}
+.kit-item.open .kb{display:block}
+.kit-item pre{background:#080d19;border:1px solid var(--line);border-radius:12px;padding:14px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.72rem;line-height:1.55;overflow-x:auto;color:#c9d8f0;white-space:pre}
+.kit-item .kdesc{font-size:.8rem;color:var(--muted);padding:0 2px 8px}
+/* toast + confetti */
+#toasts{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:99;display:flex;flex-direction:column;gap:8px;width:min(420px,calc(100vw - 28px))}
+.toast{background:#0e1a30;border:1px solid rgba(34,211,238,.4);border-radius:13px;padding:12px 16px;font-size:.86rem;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.5);animation:pop .3s ease;display:flex;gap:10px;align-items:center}
+.toast.gold{border-color:rgba(251,191,36,.55)}
+.toast .tx{color:var(--amber);font-weight:900}
+@keyframes pop{from{transform:translateY(14px);opacity:0}to{transform:none;opacity:1}}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:98}
+/* intro hero */
+.hero{text-align:center;padding:36px 10px 8px}
+.hero .h-icon{font-size:clamp(3rem,10vw,4.6rem);display:inline-block;margin-bottom:6px;filter:drop-shadow(0 10px 30px rgba(34,211,238,.35))}
+.flowviz{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin:22px auto 4px;max-width:680px}
+.fnode{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;text-align:center;min-width:120px}
+.fnode b{display:block;font-size:.95rem}
+.fnode span{font-size:.72rem;color:var(--muted)}
+.farrow{color:var(--cyan);font-size:1.15rem;font-weight:900}
+.intro-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:18px}
+.intro-grid .ig{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.intro-grid .ig .n{font-size:1.5rem}
+.intro-grid .ig b{display:block;margin:4px 0}
+.intro-grid .ig p{font-size:.82rem;color:var(--muted)}
+footer.foot{max-width:var(--maxw);margin:0 auto;padding:18px 16px 40px;color:var(--dim);font-size:.75rem;text-align:center}
+.center{text-align:center}
+.mt8{margin-top:8px}.mt14{margin-top:14px}.mt18{margin-top:18px}
+.rowflex{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center}
+.scoreboard{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:16px}
+.scoreboard .sc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-align:center}
+.scoreboard .sc b{font-size:1.5rem;display:block;color:var(--amber)}
+.scoreboard .sc span{font-size:.72rem;color:var(--muted);letter-spacing:1px;text-transform:uppercase;font-weight:700}
+.medal{font-size:3.4rem;margin:8px 0}
+.notebookmap{font-size:.78rem;color:var(--dim);background:rgba(255,255,255,.04);border:1px dashed var(--line);border-radius:10px;padding:8px 12px;display:inline-block;margin-top:10px}
+.notebookmap b{color:var(--cyan)}
+</style>
+</head>
+<body>
+<div class="bgfx"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="grid-lines"></div></div>
+
+<header class="hud">
+  <div class="hud-in">
+    <div class="brand"><div class="logo">👁</div><div>MISSÃO MULTIMODAL<small>LAB 6 · CLIP → VQA → MCP</small></div></div>
+    <div class="hud-mid">
+      <div class="xpbar"><i id="xpfill"></i></div>
+      <div class="xp-meta"><span id="ranklabel">Estagiário de IA</span><span id="xplabel">0 XP</span></div>
+    </div>
+    <div class="hud-stats">
+      <span class="chip rank" id="rankchip">🏅 Estagiário</span>
+      <button class="iconbtn" id="btnkit" title="Kit do Laboratório (código pronto)">🧰</button>
+      <button class="iconbtn" id="btnhome" title="Voltar ao mapa">🗺️</button>
+      <button class="iconbtn" id="btnreset" title="Zerar progresso">↺</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- ================= INTRO ================= -->
+  <section class="screen on" id="sc-intro">
+    <div class="hero">
+      <div class="h-icon">🧠</div>
+      <div class="kicker" style="justify-content:center">Jala University · Deep Learning · Semana 6</div>
+      <h1>A máquina consegue <span class="gradtext">enxergar</span>?</h1>
+      <p class="sub" style="max-width:640px;margin:12px auto 0">Uma imagem vale mais que mil palavras — mas para um modelo, vale exatamente <b>um vetor</b>. Sua missão: montar, camada por camada, um sistema que <b>busca imagens</b> e <b>responde perguntas</b> sobre elas, e depois o expor a agentes via <b>MCP</b>.</p>
+      <div class="flowviz">
+        <div class="fnode"><b>CLIP</b><span>encontra imagens semanticamente relevantes</span></div>
+        <div class="farrow">→</div>
+        <div class="fnode"><b>VQA</b><span>responde perguntas sobre a imagem recuperada</span></div>
+        <div class="farrow">→</div>
+        <div class="fnode"><b>MCP</b><span>disponibiliza capacidades a agentes</span></div>
+      </div>
+      <div class="mt18"><button class="btn primary" id="btnstart">▶ Iniciar operação</button></div>
+      <div class="mt14 sub" style="font-size:.78rem">7 etapas · XP por acerto · kit de código para cada TODO do notebook</div>
+    </div>
+    <div class="intro-grid">
+      <div class="ig"><div class="n">🧲</div><b>Espaço compartilhado</b><p>Imagens e textos viram vetores no mesmo espaço. O que é parecido em significado fica perto em distância.</p></div>
+      <div class="ig"><div class="n">🎯</div><b>Zero-shot</b><p>Classificar sem treinar: compare a imagem com rótulos em texto e escolha o de maior similaridade.</p></div>
+      <div class="ig"><div class="n">🧩</div><b>Limitações</b><p>Composição e vínculo de atributos: "quem persegue quem?" e "a cor pertence a quem?"</p></div>
+      <div class="ig"><div class="n">🔌</div><b>MCP</b><p>Não é um modelo de visão: é a interface padrão que expõe Resources, Tools e Prompts a agentes.</p></div>
+    </div>
+    <div class="badges-row" id="badges-intro" style="justify-content:center"></div>
+  </section>
+
+  <!-- ================= HUB ================= -->
+  <section class="screen" id="sc-hub">
+    <div class="kicker">Mapa da missão</div>
+    <h2>Monte o laboratório, camada por camada</h2>
+    <p class="sub">Cada etapa corresponde a uma parte do notebook <b>6.lab.1-multimodal-mcp.ipynb</b>. Complete uma para desbloquear a seguinte. Ao final, use o <b>🧰 Kit</b> para levar o código pronto ao notebook.</p>
+    <div class="missions" id="mission-grid"></div>
+    <div class="card mt18">
+      <h3>🏅 Medalhas da operação</h3>
+      <div class="badges-row" id="badges-hub"></div>
+    </div>
+  </section>
+
+  <!-- ================= STAGE (dinâmico) ================= -->
+  <section class="screen" id="sc-stage">
+    <div class="stagebar">
+      <div class="stg-title">
+        <div class="stg-num" id="stg-num">1</div>
+        <div><h2 id="stg-title" style="margin:0">—</h2><span class="sub" id="stg-sub" style="font-size:.8rem">—</span></div>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center">
+        <span class="xp-reward" id="stg-xp">+0 XP</span>
+        <div class="progress-dots" id="stg-dots"></div>
+      </div>
+    </div>
+    <div id="stg-body"></div>
+    <div class="rowflex mt18">
+      <button class="btn ghost" id="stg-back">← Mapa</button>
+      <button class="btn primary" id="stg-next" style="display:none">Próxima etapa →</button>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section class="screen" id="sc-final">
+    <div class="card center" id="final-card">
+      <div class="medal" id="final-medal">🏆</div>
+      <div class="kicker" style="justify-content:center">Operação concluída</div>
+      <h1 class="gradtext" id="final-rank">Arquiteto Multimodal</h1>
+      <p class="sub" id="final-msg">Você conectou as três camadas: embeddings, respostas e protocolo.</p>
+      <div class="scoreboard">
+        <div class="sc"><b id="f-xp">0</b><span>XP total</span></div>
+        <div class="sc"><b id="f-badges">0/7</b><span>medalhas</span></div>
+        <div class="sc"><b id="f-acc">0%</b><span>precisão</span></div>
+      </div>
+      <div class="badges-row" id="badges-final" style="justify-content:center"></div>
+      <div class="rowflex mt18">
+        <button class="btn ghost" id="f-review">🗺️ Revisar etapas</button>
+        <button class="btn primary" id="f-kit">🧰 Abrir Kit do Laboratório</button>
+      </div>
+      <p class="sub mt14" style="font-size:.78rem">Próximo passo de verdade: abrir o notebook e executar tudo — você terá que <b>defender</b> cada linha.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">Missão Multimodal · jogo de apoio ao Lab 6 (CLIP · VQA · MCP) · valores de similaridade simulados e ilustrativos — no notebook você medirá os reais com <b>openai/clip-vit-base-patch32</b>.</footer>
+
+<!-- Kit drawer -->
+<div class="drawer" id="kit-drawer">
+  <div class="veil" id="kit-veil"></div>
+  <aside class="panel">
+    <div class="stagebar">
+      <div><div class="kicker" style="margin-bottom:2px">Kit do Laboratório</div><h2 style="margin:0">Código-base por TODO</h2></div>
+      <button class="iconbtn" id="kit-close">✕</button>
+    </div>
+    <p class="sub" style="font-size:.84rem">Esqueletos mínimos e corretos para colar no notebook <b>6.lab.1-multimodal-mcp.ipynb</b>. Use como ponto de partida, execute, ajuste e — principalmente — <b>entenda</b> cada linha para poder defender a entrega.</p>
+    <div id="kit-list" class="mt14"></div>
+  </aside>
+</div>
+
+<div id="toasts"></div>
+<canvas id="confetti"></canvas>
+<script>
+"use strict";
+/* ================= ENGINE ================= */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const SKEY = "mm_lab6_v1";
+function loadState(){
+  const d = {xp:0, done:{}, check:{}, hit:0, tot:0};
+  try{ const r = localStorage.getItem(SKEY); if(r){ const p = JSON.parse(r); return Object.assign(d, p); } }catch(e){}
+  return d;
+}
+let S = loadState();
+function save(){ try{ localStorage.setItem(SKEY, JSON.stringify(S)); }catch(e){} }
+
+const RANKS = [
+  {min:0,    name:"Estagiário de IA"},
+  {min:400,  name:"Engenheiro Jr"},
+  {min:850,  name:"Engenheiro Multimodal"},
+  {min:1300, name:"Arquiteto de Agentes"},
+  {min:1750, name:"Visionário do Embedding"}
+];
+function rankFor(xp){ let r = RANKS[0]; for(const k of RANKS){ if(xp >= k.min) r = k; } return r; }
+function nextRank(xp){ for(const k of RANKS){ if(xp < k.min) return k; } return null; }
+
+const STAGES = [
+  {id:"n1", num:1, tag:"TODO 1A", tc:"todo",  title:"O Espaço Compartilhado",   sub:"Intuição de embeddings e similaridade",        icon:"🧲", badge:"Vetor Vivo",          max:250},
+  {id:"n2", num:2, tag:"TODO 1A", tc:"todo",  title:"Matriz & Mapa de Conceitos", sub:"Diagonal dominante + montagem do código",    icon:"📊", badge:"Domínio da Diagonal", max:400},
+  {id:"n3", num:3, tag:"TODO 1B", tc:"todo",  title:"Você É o CLIP",            sub:"Classificação zero-shot sob pressão",          icon:"🎯", badge:"Argmax Zero-Shot",    max:300},
+  {id:"n4", num:4, tag:"TODO 1C", tc:"todo",  title:"Quem Persegue Quem?",      sub:"Composição e vínculo de atributos",            icon:"🎲", badge:"Caçador de Conceitos",max:220},
+  {id:"n5", num:5, tag:"TODO 2",  tc:"vqa",   title:"Cérebro VQA",              sub:"3 níveis de pergunta + diagnóstico de falhas", icon:"💬", badge:"Mestre do VQA",       max:340},
+  {id:"n6", num:6, tag:"TODO 3",  tc:"mcp",   title:"A Ponte MCP",              sub:"Pipeline cliente-servidor sob encomenda",      icon:"🔌", badge:"Ponte MCP",           max:350},
+  {id:"n7", num:7, tag:"FINAL",   tc:"fin",   title:"Checkpoint & Reflexão",    sub:"Feche a entrega com chave de ouro",            icon:"🏆", badge:"Entrega Blindada",    max:260}
+];
+
+function addXP(n){
+  const before = rankFor(S.xp).name;
+  S.xp += n; save();
+  const after = rankFor(S.xp).name;
+  updateHUD();
+  if(after !== before){ toast("🎖️ Promoção! Novo posto: <b>" + after + "</b>", true); confetti(); }
+}
+function register(hit){ S.tot++; if(hit) S.hit++; save(); }
+function updateHUD(){
+  $("#xpfill").style.width = Math.min(100, (S.xp / 2120) * 100) + "%";
+  $("#xplabel").textContent = S.xp + " XP";
+  $("#ranklabel").textContent = rankFor(S.xp).name;
+  $("#rankchip").textContent = "🏅 " + rankFor(S.xp).name;
+}
+function toast(html, gold){
+  const box = $("#toasts");
+  while(box.children.length >= 3) box.firstChild.remove();
+  const t = document.createElement("div");
+  t.className = "toast" + (gold ? " gold" : "");
+  t.innerHTML = html;
+  box.appendChild(t);
+  setTimeout(() => { t.style.opacity = "0"; t.style.transition = "opacity .4s"; }, 2400);
+  setTimeout(() => t.remove(), 2900);
+}
+let confTimer = null;
+function confetti(){
+  const c = $("#confetti"), ctx = c.getContext("2d");
+  c.width = innerWidth; c.height = innerHeight;
+  const P = [];
+  const cols = ["#22d3ee","#a78bfa","#f472b6","#fbbf24","#34d399"];
+  for(let i = 0; i < 130; i++) P.push({x: innerWidth/2 + (Math.random()-.5)*220, y: innerHeight*0.3, vx:(Math.random()-.5)*9, vy:-4-Math.random()*7, s:3+Math.random()*5, c:cols[i%5], a:1});
+  cancelAnimationFrame(confTimer);
+  let f = 0;
+  (function loop(){
+    ctx.clearRect(0,0,c.width,c.height);
+    for(const p of P){ p.vy += .18; p.x += p.vx; p.y += p.vy; p.a -= .008; ctx.globalAlpha = Math.max(0,p.a); ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, p.s, p.s); }
+    f++;
+    if(f < 170) confTimer = requestAnimationFrame(loop); else ctx.clearRect(0,0,c.width,c.height);
+  })();
+}
+function shuffle(a){ const r = a.slice(); for(let i = r.length-1; i > 0; i--){ const j = Math.floor(Math.random()*(i+1)); [r[i], r[j]] = [r[j], r[i]]; } return r; }
+function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+/* ================= ROUTER ================= */
+let curStage = null;
+function show(id){
+  $$(".screen").forEach(s => s.classList.remove("on"));
+  $("#sc-" + id).classList.add("on");
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+function renderBadges(){
+  const html = STAGES.map(st => {
+    const won = !!S.done[st.id];
+    return '<div class="badge' + (won ? " won" : "") + '" title="' + st.badge + '">' + st.icon + "</div>";
+  }).join("");
+  $("#badges-intro").innerHTML = html;
+  $("#badges-hub").innerHTML = html;
+  if($("#badges-final")) $("#badges-final").innerHTML = html;
+}
+function renderHub(){
+  const grid = $("#mission-grid");
+  grid.innerHTML = STAGES.map((st, i) => {
+    const unlocked = i === 0 || !!S.done[STAGES[i-1].id];
+    const done = !!S.done[st.id];
+    const cls = !unlocked ? "locked" : (done ? "done" : "");
+    const state = done ? '<span class="mstate">✅</span>' : (unlocked ? '<span class="mstate">▶</span>' : '<span class="mstate">🔒</span>');
+    return '<button class="mcard ' + cls + '" data-stage="' + st.id + '"' + (unlocked ? "" : " disabled") + ">" + state +
+      '<span class="mnum">ETAPA ' + st.num + " · " + st.tag + "</span>" +
+      "<h3>" + st.icon + " " + st.title + "</h3>" +
+      "<p>" + st.sub + "</p>" +
+      '<span class="mtag ' + st.tc + '">' + (done ? "concluída · revisar" : "até " + st.max + " XP") + "</span></button>";
+  }).join("");
+  $$("#mission-grid .mcard").forEach(b => b.addEventListener("click", () => openStage(b.dataset.stage)));
+  const allDone = STAGES.every(st => S.done[st.id]);
+  if(allDone && !$("#mission-grid").nextElementSibling){
+    const b = document.createElement("div");
+    b.className = "center mt18";
+    b.innerHTML = '<button class="btn primary" id="btn-final">🏁 Ver resultado final</button>';
+    $("#mission-grid").after(b);
+    b.querySelector("#btn-final").addEventListener("click", showFinal);
+  }
+}
+function openStage(id){
+  const meta = STAGES.find(s => s.id === id);
+  curStage = meta;
+  const first = !S.done[id];
+  $("#stg-num").textContent = meta.num;
+  $("#stg-title").textContent = meta.icon + " " + meta.title;
+  $("#stg-sub").textContent = meta.sub + "  ·  " + meta.tag + " do notebook";
+  $("#stg-xp").textContent = (first ? "até +" + meta.max + " XP" : "modo revisão (sem XP)");
+  $("#stg-dots").innerHTML = STAGES.map(st => '<div class="dot' + (S.done[st.id] ? " hit" : "") + '"></div>').join("");
+  $("#stg-next").style.display = "none";
+  $("#stg-back").textContent = "← Mapa";
+  BUILDERS[meta.id]( $("#stg-body"), meta, first );
+  show("stage");
+}
+function stageComplete(meta, first, bonus){
+  if(first){
+    S.done[meta.id] = true; save();
+    addXP(bonus);
+    toast("🏅 Medalha conquistada: <b>" + meta.badge + "</b> · +" + bonus + " XP bônus", true);
+    confetti();
+    renderBadges();
+    if(STAGES.every(st => S.done[st.id])){ setTimeout(showFinal, 1200); return; }
+  } else {
+    toast("🔁 Revisão concluída — XP já registrado para esta etapa.");
+  }
+  $("#stg-next").style.display = "inline-flex";
+  $("#stg-back").textContent = "← Mapa";
+}
+function showFinal(){
+  const nBad = STAGES.filter(st => S.done[st.id]).length;
+  $("#f-xp").textContent = S.xp;
+  $("#f-badges").textContent = nBad + "/7";
+  $("#f-acc").textContent = (S.tot ? Math.round(S.hit / S.tot * 100) : 0) + "%";
+  $("#final-rank").textContent = rankFor(S.xp).name;
+  $("#final-medal").textContent = nBad === 7 ? "🏆" : "🎖️";
+  $("#final-msg").textContent = nBad === 7
+    ? "Você conectou as três camadas: embeddings, respostas fundamentadas e protocolo. Agora é hora de executar o notebook de verdade."
+    : "Bom progresso! Complete as etapas restantes no mapa para selar a operação.";
+  renderBadges();
+  show("final");
+}
+
+/* ================= N1 — ESPAÇO COMPARTILHADO ================= */
+const N1_ROUNDS = [
+  {le:{e:"🐱", t:"imagem: foto de um gato"}, ld:{e:"📝", t:'"a photo of a cat"'}, v:0.92,
+   why:"Par perfeito — o CLIP foi treinado para aproximar imagens e legendas correspondentes no mesmo espaço."},
+  {le:{e:"🐱", t:"imagem: foto de um gato"}, ld:{e:"📝", t:'"a photo of a car"'}, v:0.15,
+   why:"Conceitos distantes no espaço: gato e carro quase não compartilham contexto visual."},
+  {le:{e:"🐶", t:"imagem: foto de um cachorro"}, ld:{e:"📝", t:'"a photo of a dog"'}, v:0.89,
+   why:"Par perfeito de outra região do espaço — cada conceito tem seu cluster."},
+  {le:{e:"🐱", t:"imagem: foto de um gato"}, ld:{e:"📝", t:'"a cute pet resting at home"'}, v:0.58,
+   why:"Parafraseia o conceito sem citar \u201ccat\u201d: a similaridade cai, mas continua acima de conceitos não relacionados. O espaço agrupa significado, não palavras."},
+  {le:{e:"🐶", t:"imagem: foto de um cachorro"}, ld:{e:"📝", t:'"a photo of a cat"'}, v:0.42,
+   why:"Nem zero nem um: ambos são \u201canimal doméstico de quatro patas\u201d. Conceitos próximos ficam a média distância — por isso pares de animais costumam confundir classificadores."}
+];
+function buildN1(el, meta, first){
+  let r = 0, gained = 0;
+  el.innerHTML = '<div class="card"><div class="kicker">Briefing</div>' +
+    '<h2>Todo sentido vira um vetor</h2>' +
+    '<p class="sub">O CLIP passa <b>imagens</b> e <b>textos</b> pelo mesmo espaço de embeddings e normaliza os vetores (norma L2 = 1). Assim, a similaridade do cosseno <b>cos(u,v) = u · v</b> mede o quão próximos dois significados estão: <b>1 = idênticos</b>, <b>0 = sem relação</b>. Sua tarefa: calibrar a intuição — preveja a similaridade de cada par antes de revelar.</p>' +
+    '<div class="notebookmap mt8">📌 No notebook: <b>embed_images()</b> e <b>embed_texts()</b> já estão prontas no Setup — TODO 1a usa ambas para montar a matriz.</div></div>' +
+    '<div class="card" id="n1-play"></div>';
+  const play = $("#n1-play");
+  function round(){
+    const R = N1_ROUNDS[r];
+    play.innerHTML = '<div class="pill-q">Rodada ' + (r+1) + " de " + N1_ROUNDS.length + " · preveja a similaridade</div>" +
+      '<div class="vs"><div class="tok"><span class="e">' + R.le.e + '</span>' + R.le.t + '</div><div class="vsx">× cos</div><div class="tok"><span class="e">' + R.ld.e + '</span>' + R.ld.t + "</div></div>" +
+      '<div class="slider-wrap"><div class="slider-val" id="n1-val">0.50</div>' +
+      '<input type="range" id="n1-sl" min="0" max="100" value="50" step="1">' +
+      '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted)"><span>0 = sem relação</span><span>1 = idênticos</span></div></div>' +
+      '<div class="center mt14"><button class="btn primary" id="n1-go">⚡ Confirmar previsão</button></div>' +
+      '<div class="fb" id="n1-fb"></div>';
+    const sl = $("#n1-sl");
+    sl.addEventListener("input", () => $("#n1-val").textContent = (sl.value/100).toFixed(2));
+    $("#n1-go").addEventListener("click", () => {
+      const guess = sl.value/100, d = Math.abs(guess - R.v);
+      let pts = d <= 0.08 ? 40 : d <= 0.20 ? 25 : d <= 0.35 ? 12 : 5;
+      const hit = d <= 0.20;
+      register(hit);
+      gained += pts;
+      if(first){ addXP(pts); toast((hit ? "🎯 " : "🧠 ") + "+" + pts + " XP · previsão " + guess.toFixed(2) + " | real " + R.v.toFixed(2)); }
+      else toast("Revisão: real " + R.v.toFixed(2));
+      $("#n1-go").disabled = true; sl.disabled = true;
+      const fb = $("#n1-fb");
+      fb.className = "fb " + (hit ? "ok" : "no");
+      fb.innerHTML = "<b>Similaridade real: " + R.v.toFixed(2) + "</b> (sua previsão: " + guess.toFixed(2) + ", |Δ| = " + d.toFixed(2) + ")<br>" + R.why +
+        '<div class="mt8"><button class="btn small ghost" id="n1-next">' + (r < N1_ROUNDS.length-1 ? "Próxima rodada →" : "Concluir etapa →") + "</button></div>";
+      fb.scrollIntoView({behavior:"smooth", block:"nearest"});
+      $("#n1-next").addEventListener("click", () => { r++; if(r < N1_ROUNDS.length) round(); else finish(); });
+    });
+  }
+  function finish(){
+    play.innerHTML = '<div class="center"><div class="medal">' + meta.icon + "</div>" +
+      '<h2>Espaço calibrado!</h2><p class="sub">Rodadas: <b>' + gained + " XP</b> · bônus de conclusão: +50 XP. Regra de ouro: <b>similaridade alta ≠ certeza</b> — ela é relativa aos outros vetores com que você compara.</p></div>";
+    stageComplete(meta, first, 50);
+  }
+  round();
+}
+
+/* ================= N2 — MATRIZ + CÓDIGO ================= */
+const N2_CONCEPTS = [
+  {e:"🐱", p:"a photo of a cat"}, {e:"🐶", p:"a photo of a dog"},
+  {e:"🚗", p:"a photo of a car"}, {e:"🏠", p:"a photo of a house"}
+];
+const N2_TRUTH = [[2,1,0,0],[1,2,0,0],[0,0,2,0],[0,0,0,2]]; // 0 baixo, 1 médio, 2 alto
+const N2_CODE = [
+  {c:"I = embed_images(images)", d:"vetor de cada imagem"},
+  {c:"T = embed_texts(descriptions)", d:"vetor de cada descrição"},
+  {c:"S = I @ T.T", d:"cosseno entre todos os pares (vetores unitários)"},
+  {c:"print(S.round(2))", d:"a diagonal domina?"},
+  {c:'X = np.vstack([I.numpy(), T.numpy()])', d:"une as duas modalidades"},
+  {c:"proj = TSNE(n_components=2).fit_transform(X)", d:"projeta em 2D para o mapa"}
+];
+function buildN2(el, meta, first){
+  el.innerHTML = '<div class="card"><div class="kicker">Parte A · TODO 1a</div>' +
+    '<h2>A diagonal deve dominar</h2>' +
+    '<p class="sub">Linhas = imagens, colunas = legendas. Para cada célula, decida se a similaridade será <b>ALTA</b> (≥ 0.6), <b>MÉDIA</b> (0.3–0.6) ou <b>BAIXA</b> (&lt; 0.3) e clique para ciclar. Depois valide.</p>' +
+    '<div class="mx-legend"><span><i style="background:rgba(52,211,153,.5)"></i>ALTO</span><span><i style="background:rgba(251,191,36,.5)"></i>MÉDIO</span><span><i style="background:rgba(255,255,255,.2)"></i>BAIXO</span></div>' +
+    '<div class="mx-wrap"><table class="mx" id="n2-mx"></table></div>' +
+    '<div class="center"><button class="btn primary" id="n2-check">✔ Validar matriz</button></div>' +
+    '<div class="fb" id="n2-fb"></div></div>' +
+    '<div class="card" id="n2-codecard" style="display:none"></div>';
+  const tbl = $("#n2-mx");
+  let head = "<tr><th></th>" + N2_CONCEPTS.map(c => "<th>" + c.p + "</th>").join("") + "</tr>";
+  let rows = N2_CONCEPTS.map((r, i) => "<tr><th>" + r.e + " imagem " + (i+1) + "</th>" +
+    N2_CONCEPTS.map((c, j) => '<td><button class="s0" data-i="' + i + '" data-j="' + j + '">?</button></td>').join("") + "</tr>").join("");
+  tbl.innerHTML = head + rows;
+  const state = Array.from({length:4}, () => [0,0,0,0]);
+  $$("#n2-mx button[data-i]").forEach(b => b.addEventListener("click", () => {
+    const i = +b.dataset.i, j = +b.dataset.j;
+    state[i][j] = (state[i][j] + 1) % 3;
+    b.className = "s" + state[i][j];
+    b.textContent = ["BAIXO","MÉDIO","ALTO"][state[i][j]];
+  }));
+  let partA = false;
+  $("#n2-check").addEventListener("click", () => {
+    let right = 0, unfilled = 0;
+    $$("#n2-mx button[data-i]").forEach(b => {
+      const i = +b.dataset.i, j = +b.dataset.j;
+      if(state[i][j] === 0 && b.classList.contains("s0") && b.textContent === "?"){ unfilled++; return; }
+      const ok = state[i][j] === N2_TRUTH[i][j];
+      if(ok) right++; else { b.classList.add("bad"); setTimeout(() => b.classList.remove("bad"), 900); }
+      register(ok);
+    });
+    if(unfilled){
+      const fb = $("#n2-fb"); fb.className = "fb no";
+      fb.innerHTML = "<b>" + unfilled + " célula(s) sem resposta.</b> Clique em todas para ciclar BAIXO → MÉDIO → ALTO antes de validar.";
+      return;
+    }
+    const perfect = right === 16;
+    if(first){ addXP(right * 8 + (perfect ? 72 : 0)); toast("📊 Matriz: " + right + "/16 células corretas · +" + (right*8 + (perfect?72:0)) + " XP"); }
+    const fb = $("#n2-fb"); fb.className = "fb " + (perfect ? "ok" : "no");
+    fb.innerHTML = (perfect ? "<b>16/16 — perfeito!</b> " : "<b>" + right + "/16 células.</b> ") +
+      "A diagonal (mesma imagem × mesma legenda) vence — e o par gato × cachorro fica no nível médio, porque os conceitos são vizinhos. Se na sua execução real uma célula fora da diagonal vencer a diagonal, o enunciado manda investigar: legenda genérica, imagem ambígua ou conceitos sobrepostos." +
+      '<div class="mt8"><button class="btn small primary" id="n2-tocode">Ir para a Parte B →</button></div>';
+    fb.scrollIntoView({behavior:"smooth", block:"nearest"});
+    partA = true;
+    $("#n2-tocode").addEventListener("click", buildCode);
+  });
+  function buildCode(){
+    $("#n2-codecard").style.display = "block";
+    const cc = $("#n2-codecard");
+    cc.innerHTML = '<div class="kicker">Parte B · TODO 1a</div><h2>Monte o código na ordem certa</h2>' +
+      '<p class="sub">Estas linhas geram a matriz e o mapa t-SNE do TODO 1a. Clique nas linhas na ordem correta de execução:</p>' +
+      '<div class="codelines" id="n2-lines"></div><div class="fb" id="n2-cfb"></div>';
+    const order = shuffle([0,1,2,3,4,5]);
+    let next = 0;
+    $("#n2-lines").innerHTML = order.map(k => '<div class="cline" data-k="' + k + '"><span class="ord">·</span><code>' + esc(N2_CODE[k].c) + "</code></div>").join("");
+    $$("#n2-lines .cline").forEach(l => l.addEventListener("click", () => {
+      if(l.classList.contains("set")) return;
+      const k = +l.dataset.k;
+      if(k === next){
+        l.classList.add("set");
+        l.querySelector(".ord").textContent = (next+1) + ".";
+        l.title = N2_CODE[k].d;
+        next++;
+        register(true);
+        if(first){ addXP(25); toast("✅ Linha " + next + "/6 · +25 XP"); }
+        if(next === 6) finish();
+      } else {
+        l.classList.add("err"); setTimeout(() => l.classList.remove("err"), 500);
+        register(false);
+      }
+    }));
+    function finish(){
+      $("#n2-cfb").className = "fb info";
+      $("#n2-cfb").innerHTML = "<b>Pipeline fechado:</b> embutir as duas modalidades → <code>S = I @ T.T</code> (cosseno, pois os vetores já são normalizados) → inspecionar a diagonal → empilhar <code>I</code> e <code>T</code> e projetar com t-SNE/UMAP colorindo por conceito e usando marcadores diferentes por modalidade. Dica do slide: proximidade visual no t-SNE é <b>exploratória</b> — a projeção distorce, não prova equivalência semântica.";
+      stageComplete(meta, first, 50);
+    }
+  }
+}
+
+/* ================= N3 — ZERO-SHOT ================= */
+const N3_ROUNDS = [
+  {e:"🐈", cap:"Foto: um gato tabby dormindo no sofá.",
+   labels:[{t:"a photo of a cat",c:.31},{t:"a photo of a dog",c:.24},{t:"a photo of a sofa",c:.20},{t:"a photo of a car",c:.11}],
+   ans:0, why:"Vitória clara do rótulo correto: o CLIP mapeia bem conceitos comuns. Mas observe — a confiança do softmax é <b>relativa</b>: só faz sentido dentro destas 4 classes."},
+  {e:"🏍️", cap:"Foto: uma motocicleta estacionada ao pôr do sol.",
+   labels:[{t:"a motorcycle on the road",c:.33},{t:"a bicycle",c:.28},{t:"a car",c:.25},{t:"a bird",c:.11}],
+   ans:0, why:"Corrida apertada: moto, bicicleta e carro são vizinhos no espaço (todos \u201cveículos\u201d). O argmax acerta, mas a margem é pequena — exatamente o caso para reportar confiança junto com a previsão."},
+  {e:"🐈‍⬛", cap:"Foto: um gato totalmente enrolado numa toalha, parecendo um burrito de quatro patas.",
+   labels:[{t:"a dog wearing clothes",c:.29},{t:"a cat",c:.27},{t:"a burrito",c:.18},{t:"a lion",c:.14}],
+   ans:0, twist:true, why:"Surpresa: o CLIP escolhe \u201cdog wearing clothes\u201d! Com a textura global alterada pela toalha, o rótulo errado vence. E se você remover \u201ca dog wearing clothes\u201d das opções, a probabilidade do gato sobe — a distribuição inteira é relativa às classes oferecidas."},
+  {e:"🍜", cap:"Foto: uma tigela de ramen fumegante vista de cima.",
+   labels:[{t:"a bowl of soup",c:.31},{t:"a plate of food",c:.30},{t:"a hat",c:.12},{t:"a dog",c:.09}],
+   ans:0, why:"\u201cA bowl of soup\u201d vence por pouco \u201ca plate of food\u201d. Quando os rótulos são ruins ou parecidos, qualquer classe \u201cganha\u201d — a qualidade do zero-shot depende tanto da imagem quanto da sua escolha de rótulos."}
+];
+function buildN3(el, meta, first){
+  let r = 0, corrects = 0, gained = 0;
+  el.innerHTML = '<div class="card"><div class="kicker">Briefing</div>' +
+    '<h2>Classificar sem treinar nada</h2>' +
+    '<p class="sub">No TODO 1b você define as classes <b>como texto</b>, embute a imagem e escolhe o rótulo de <b>maior similaridade</b> (argmax). Papel de hoje: seja o argmax. Para cada imagem, escolha o rótulo que o CLIP escolheria.</p>' +
+    '<div class="notebookmap mt8">📌 No notebook: <code>probs = (I @ T.T).softmax(dim=-1)</code> — o slide lembra: softmax é <b>relativo às classes escolhidas</b>.</div></div>' +
+    '<div class="card" id="n3-play"></div>';
+  const play = $("#n3-play");
+  function sm(cos){ // softmax ilustrativo (temperatura 30)
+    const m = Math.max(...cos);
+    const ex = cos.map(c => Math.exp(30 * (c - m)));
+    const s = ex.reduce((a,b) => a + b, 0);
+    return ex.map(e => e / s);
+  }
+  function round(){
+    const R = N3_ROUNDS[r];
+    const opts = shuffle(R.labels.map((l, i) => Object.assign({i}, l)));
+    play.innerHTML = '<div class="pill-q">Rodada ' + (r+1) + " de " + N3_ROUNDS.length + " · qual rótulo o argmax escolhe?</div>" +
+      '<div class="imgcard"><div class="emobox">' + R.e + '</div><div class="cap">' + R.cap + "</div></div>" +
+      '<div class="mt14" id="n3-opts">' + opts.map(o => '<button class="opt" data-i="' + o.i + '">' + o.t + '<div class="bar"><i></i></div><div class="score"></div></button>').join("") + "</div>" +
+      '<div class="fb" id="n3-fb"></div>';
+    const probs = sm(R.labels.map(l => l.c));
+    $$("#n3-opts .opt").forEach(b => b.addEventListener("click", () => {
+      $$("#n3-opts .opt").forEach(x => x.disabled = true);
+      const pick = +b.dataset.i;
+      const hit = pick === R.ans;
+      register(hit);
+      if(hit){ corrects++; gained += 45; if(first){ addXP(45); toast("🎯 Argmax correto! +45 XP"); } else toast("Correto — é o argmax."); }
+      else { gained += 15; if(first){ addXP(15); toast("O argmax foi outro… +15 XP de aprendizado"); } else toast("O argmax foi outro…"); }
+      R.labels.forEach((l, i) => {
+        const btn = $$("#n3-opts .opt").find(x => +x.dataset.i === i);
+        if(i === R.ans) btn.classList.add("correct");
+        else if(+btn.dataset.i === pick) btn.classList.add("wrong");
+        else btn.classList.add("dim");
+        btn.querySelector(".bar > i").style.width = (l.c / Math.max(...R.labels.map(x => x.c)) * 100) + "%";
+        btn.querySelector(".score").textContent = "cos " + l.c.toFixed(2) + " · softmax ≈ " + (probs[i]*100).toFixed(1) + "%";
+      });
+      const fb = $("#n3-fb");
+      fb.className = "fb " + (hit ? "ok" : "no");
+      fb.innerHTML = "<b>" + (hit ? "Argmax correto!" : "Argmax real: " + R.labels[R.ans].t) + "</b><br>" + R.why +
+        '<div class="mt8"><button class="btn small ghost" id="n3-next">' + (r < N3_ROUNDS.length-1 ? "Próxima imagem →" : "Concluir etapa →") + "</button></div>";
+      fb.scrollIntoView({behavior:"smooth", block:"nearest"});
+      $("#n3-next").addEventListener("click", () => { r++; if(r < N3_ROUNDS.length) round(); else finish(); });
+    }));
+  }
+  function finish(){
+    if(corrects === 4){ if(first){ addXP(70); toast("🏆 Placar perfeito no zero-shot! +70 XP", true); } gained += 70; }
+    play.innerHTML = '<div class="center"><div class="medal">' + meta.icon + "</div>" +
+      '<h2>' + corrects + "/4 argmax corretos</h2>" +
+      '<p class="sub">Lições para o TODO 1b: (1) confiança é <b>relativa às classes oferecidas</b>; (2) imagens incomuns quebram rótulos óbvios; (3) reporte sempre a probabilidade junto com a classe. No notebook, use 5+ imagens — inclua 2 ambíguas como estas.</p></div>';
+    stageComplete(meta, first, 50);
+  }
+  round();
+}
+
+/* ================= N4 — COMPOSICIONALIDADE ================= */
+const N4_BETS = [
+  {e:"🐕→🐈", cap:"Foto: um cachorro correndo atrás de um gato no quintal.",
+   A:{t:'"a dog chasing a cat"', v:.267}, B:{t:'"a cat chasing a dog"', v:.265},
+   why:"Diferença de apenas <b>0.002</b> — praticamente empate técnico. Para o CLIP, as duas frases contêm o mesmo <b>saco de conceitos</b> (cão + gato + ação de perseguir); a ordem das palavras quase não altera o embedding."},
+  {e:"🚗🏠", cap:"Foto: um carro vermelho estacionado em frente a uma casa azul.",
+   A:{t:'"a red car and a blue house"', v:.258}, B:{t:'"a blue car and a red house"', v:.256},
+   why:"De novo empate técnico (Δ = 0.002): o CLIP <b>não vincula atributos</b> de forma confiável. Ele percebe que existe \u201cvermelho\u201d, \u201cblue\u201d, \u201ccar\u201d e \u201chouse\u201d — mas não a qual objeto cada cor pertence."}
+];
+function buildN4(el, meta, first){
+  let r = 0, betsWon = 0;
+  el.innerHTML = '<div class="card"><div class="kicker">Briefing · TODO 1c</div>' +
+    '<h2>Aposta de hipótese</h2>' +
+    '<p class="sub">O slide manda: <b>não antecipe o resultado — faça uma hipótese, teste e conclua</b>. Para cada par de prompts, aposte qual terá a MAIOR similaridade com a imagem. Se perder, ainda assim você aprende: o empate é a descoberta.</p></div>' +
+    '<div class="card" id="n4-play"></div>';
+  const play = $("#n4-play");
+  function round(){
+    const R = N4_BETS[r];
+    play.innerHTML = '<div class="pill-q">Aposta ' + (r+1) + " de " + N4_BETS.length + "</div>" +
+      '<div class="imgcard"><div class="emobox">' + R.e + '</div><div class="cap">' + R.cap + "</div></div>" +
+      '<div class="betbox"><button class="bet" data-k="A"><span class="stake">PROMPT A</span><span class="quote">' + R.A.t + "</span></button>" +
+      '<button class="bet" data-k="B"><span class="stake">PROMPT B</span><span class="quote">' + R.B.t + "</span></button></div>" +
+      '<div class="fb" id="n4-fb"></div>';
+    $$("#n4-play .bet").forEach(b => b.addEventListener("click", () => {
+      $$("#n4-play .bet").forEach(x => x.disabled = true);
+      b.classList.add("picked");
+      const k = b.dataset.k;
+      const win = R.A.v > R.B.v ? "A" : "B";
+      const hit = k === win;
+      register(hit);
+      if(hit) betsWon++;
+      const pts = hit ? 60 : 10;
+      if(first){ addXP(pts); toast((hit ? "🎲 Aposta vencedora +60 XP" : "🧪 Aposta perdida, lição garantida +10 XP")); }
+      const mx = Math.max(R.A.v, R.B.v);
+      const fb = $("#n4-fb");
+      fb.className = "fb " + (hit ? "ok" : "no");
+      fb.innerHTML = "<b>Prompt A: cos = " + R.A.v.toFixed(3) + " · Prompt B: cos = " + R.B.v.toFixed(3) + "</b>" +
+        '<div style="margin:8px 0"><div style="height:9px;border-radius:99px;background:rgba(255,255,255,.08)"><i style="display:block;height:100%;width:' + (R.A.v/mx*100) + '%;border-radius:99px;background:linear-gradient(90deg,var(--cyan),var(--violet))"></i></div>' +
+        '<div style="height:9px;border-radius:99px;background:rgba(255,255,255,.08);margin-top:5px"><i style="display:block;height:100%;width:' + (R.B.v/mx*100) + '%;border-radius:99px;background:linear-gradient(90deg,var(--magenta),var(--amber))"></i></div></div>' + R.why +
+        '<div class="mt8"><button class="btn small ghost" id="n4-next">' + (r < N4_BETS.length-1 ? "Próxima aposta →" : "Refletir sobre os resultados →") + "</button></div>";
+      fb.scrollIntoView({behavior:"smooth", block:"nearest"});
+      $("#n4-next").addEventListener("click", () => { r++; if(r < N4_BETS.length) round(); else quiz(); });
+    }));
+  }
+  function quiz(){
+    const opts = [
+      {t:"O CLIP entende relações espaciais e de perseguição entre objetos.", ok:false},
+      {t:"O CLIP representa significado como um saco de conceitos: objetos presentes dominam, ordem e vínculos quase não alteram o escore.", ok:true},
+      {t:"Os vetores estão mal normalizados — recalculando, a diferença ficaria grande.", ok:false},
+      {t:"O modelo sofreu overfitting no conjunto de treino e precisa ser retreinado.", ok:false}
+    ];
+    play.innerHTML = '<div class="pill-q">Conclusão do experimento</div>' +
+      '<div class="imgcard" style="text-align:left"><div class="cap"><b>O que os escores revelam sobre como o CLIP representa significado?</b> (esta é exatamente a pergunta do TODO 1c)</div></div>' +
+      '<div class="mt14" id="n4-quiz">' + shuffle(opts).map(o => '<button class="opt" data-ok="' + (o.ok ? 1 : 0) + '">' + o.t + "</button>").join("") + "</div>" +
+      '<div class="fb" id="n4-fb2"></div>';
+    $$("#n4-quiz .opt").forEach(b => b.addEventListener("click", () => {
+      $$("#n4-quiz .opt").forEach(x => { x.disabled = true; if(x.dataset.ok === "1") x.classList.add("correct"); else if(x !== b) x.classList.add("dim"); });
+      const hit = b.dataset.ok === "1";
+      register(hit);
+      if(!hit) b.classList.add("wrong");
+      if(hit && first){ addXP(50); toast("🧩 Diagnóstico correto! +50 XP"); }
+      const fb = $("#n4-fb2");
+      fb.className = "fb " + (hit ? "ok" : "no");
+      fb.innerHTML = "<b>Bag of concepts.</b> Isso ecoa no VQA (TODO 2): quando o modelo vê a cena, ele lista conceitos — mas relações, contagens e vínculos são fracos. No notebook, rode os dois pares com <b>seu</b> modelo e imprima os escores lado a lado; os valores variam, o padrão de empate não.";
+      fb.scrollIntoView({behavior:"smooth", block:"nearest"});
+      play.insertAdjacentHTML("beforeend", '<div class="center mt14"><button class="btn primary" id="n4-done">Concluir etapa →</button></div>');
+      $("#n4-done").addEventListener("click", () => {
+        play.innerHTML = '<div class="center"><div class="medal">' + meta.icon + "</div><h2>Hipótese testada, conclusão defendida</h2>" +
+          '<p class="sub">Apostas vencidas: ' + betsWon + "/2. Guarde a frase-chave para o Reflection 1: <b>\u201cCLIP entende o que está na cena, não como está organizado\u201d</b>.</p></div>";
+        stageComplete(meta, first, 50);
+      });
+    }));
+  }
+  round();
+}
+
+/* ================= N5 — VQA ================= */
+const N5_QBANK = [
+  {q:"Qual é a cor do carro?", tier:0},
+  {q:"Quantas pessoas há na imagem?", tier:0},
+  {q:"O que a pessoa provavelmente está fazendo?", tier:1},
+  {q:"Com que estação do ano isso se parece?", tier:1},
+  {q:"Em qual país essa cena poderia estar?", tier:2},
+  {q:"Que monumento famoso aparece ao fundo?", tier:2}
+];
+const N5_TIERS = ["👁 Percepção", "🧠 Raciocínio", "🌍 Conhecimento de mundo"];
+const N5_CASES = [
+  {img:"🏖️", t:"Transcrição real do seu teste:\nImagem: guarda-chuva azul na praia.\nPergunta: \u201cQue cor é o guarda-chuva?\u201d\nResposta esperada: azul.\nResposta do modelo: \u201cvermelho\u201d.",
+   ans:1, why:"O modelo viu o objeto mas errou o atributo — <b>erro de percepção</b>. É o mesmo tipo de falha do CLIP com vínculo de atributos (TODO 1c): cor ↔ objeto não ficam amarrados."},
+  {img:"🎾", t:"Transcrição real do seu teste:\nImagem: pessoa com raquete em uma quadra.\nPergunta: \u201cO que a pessoa provavelmente está fazendo?\u201d\nResposta do modelo: \u201cjogando tênis\u201d.",
+   ans:0, why:"Percebeu os objetos (raquete, quadra) e raciocinou certo — <b>acerto</b>. Nível percepção + raciocínio simples costuma ser confiável."},
+  {img:"🛋️", t:"Transcrição real do seu teste:\nImagem: sala de estar vazia.\nPergunta: \u201cHá algum animal na imagem?\u201d\nResposta do modelo: \u201csim, um cachorro dormindo no sofá\u201d.",
+   ans:3, why:"Não há cachorro nenhum na sala — o modelo <b>alucinou</b>: afirmação sem evidência na imagem. Perguntas que pressupõem algo (\u201chá um…?\u201d) aumentam a alucinação."},
+  {img:"❄️", t:"Transcrição real do seu teste:\nImagem: duas pessoas de casacos pesados, chão coberto de neve.\nPergunta: \u201cQual é a estação?\u201d\nResposta do modelo: \u201cverão\u201d.",
+   ans:2, why:"Percepção ok (viu casacos e neve), conclusão errada — <b>erro de raciocínio</b>. O modelo viu, mas inferiu mal."}
+];
+function buildN5(el, meta, first){
+  let placed = 0, caseN = 0, tierOk = 0;
+  el.innerHTML = '<div class="card"><div class="kicker">Parte A · TODO 2</div>' +
+    '<h2>Triagem dos três níveis</h2>' +
+    '<p class="sub">O BLIP responde <b>imagem + pergunta → texto</b>. Antes de rodar, classifique cada pergunta no nível certo (clique na pergunta, depois no nível). CLIP recupera a imagem; BLIP responde sobre ela — <b>são tarefas distintas</b>.</p>' +
+    '<div class="qbank" id="n5-bank"></div>' +
+    '<div class="tiers" id="n5-tiers"></div>' +
+    '<div class="fb" id="n5-fbA"></div></div>' +
+    '<div class="card" id="n5-partB" style="display:none"></div>';
+  const bank = $("#n5-bank");
+  let pickedQ = null;
+  const qs = shuffle(N5_QBANK.map((q, i) => Object.assign({i}, q)));
+  bank.innerHTML = qs.map(q => '<button class="qtag" data-i="' + q.i + '">' + q.q + "</button>").join("");
+  $("#n5-tiers").innerHTML = N5_TIERS.map((t, i) => '<div class="tier"><h4>' + t + '</h4><div class="dropzone" data-tier="' + i + '"></div></div>').join("");
+  function selQ(b){
+    if(b.classList.contains("right")) return;
+    $$("#n5-bank .qtag").forEach(x => x.classList.remove("picked"));
+    b.classList.add("picked");
+    pickedQ = +b.dataset.i;
+    toast("Pergunta selecionada — agora clique no nível certo");
+  }
+  $$("#n5-bank .qtag").forEach(b => b.addEventListener("click", () => selQ(b)));
+  $$("#n5-tiers .dropzone").forEach(z => z.addEventListener("click", () => {
+    if(pickedQ === null){ toast("Selecione uma pergunta no banco primeiro"); return; }
+    const q = N5_QBANK[pickedQ];
+    const ok = q.tier === +z.dataset.tier;
+    register(ok);
+    const b = $$("#n5-bank .qtag").find(x => +x.dataset.i === pickedQ);
+    if(ok){
+      tierOk++;
+      b.classList.add("right"); b.classList.remove("picked");
+      z.appendChild(b); z.parentElement.style.borderColor = "rgba(52,211,153,.5)";
+      b.disabled = true;
+      placed++; pickedQ = null;
+      if(first){ addXP(25); toast("✅ Nível correto · +25 XP (" + placed + "/6)"); }
+      if(placed === 6) partB();
+    } else {
+      b.classList.add("wrong"); setTimeout(() => b.classList.remove("wrong", "picked"), 700);
+      pickedQ = null;
+      toast("Nível errado — releia a pergunta e tente de novo");
+    }
+  }));
+  function partB(){
+    $("#n5-fbA").className = "fb info";
+    $("#n5-fbA").innerHTML = "<b>Triagem completa.</b> No TODO 2, monte uma tabela com <b>pergunta · resposta esperada · resposta obtida · análise</b> para cada nível. Agora, a parte mais valiosa: diagnosticar falhas reais.";
+    const pb = $("#n5-partB");
+    pb.style.display = "block";
+    caseN = 0;
+    function showCase(){
+      const C = N5_CASES[caseN];
+      const opts = shuffle([{t:"✔ Acerto", k:0},{t:"👁 Erro de percepção", k:1},{t:"🧠 Erro de raciocínio", k:2},{t:"🌫 Alucinação", k:3}]);
+      pb.innerHTML = '<div class="kicker">Parte B · Diagnóstico</div><h2>Caso ' + (caseN+1) + " de " + N5_CASES.length + "</h2>" +
+        '<div class="imgcard" style="text-align:left"><div class="emobox">' + C.img + '</div><div class="cap" style="white-space:pre-line;font-size:.85rem;line-height:1.6">' + C.t + "</div></div>" +
+        '<div class="mt14" id="n5-opts">' + opts.map(o => '<button class="opt" data-k="' + o.k + '">' + o.t + "</button>").join("") + "</div>" +
+        '<div class="fb" id="n5-fbB"></div>';
+      $$("#n5-opts .opt").forEach(b => b.addEventListener("click", () => {
+        $$("#n5-opts .opt").forEach(x => x.disabled = true);
+        const hit = +b.dataset.k === C.ans;
+        register(hit);
+        $$("#n5-opts .opt").forEach(x => { if(+x.dataset.k === C.ans) x.classList.add("correct"); else if(x !== b) x.classList.add("dim"); });
+        if(!hit) b.classList.add("wrong");
+        if(hit && first){ addXP(35); toast("🔬 Diagnóstico correto · +35 XP"); }
+        const fb = $("#n5-fbB");
+        fb.className = "fb " + (hit ? "ok" : "no");
+        fb.innerHTML = "<b>" + ["Acerto","Erro de percepção","Erro de raciocínio","Alucinação"][C.ans] + ".</b> " + C.why +
+          '<div class="mt8"><button class="btn small ghost" id="n5-next">' + (caseN < N5_CASES.length-1 ? "Próximo caso →" : "Concluir etapa →") + "</button></div>";
+        fb.scrollIntoView({behavior:"smooth", block:"nearest"});
+        $("#n5-next").addEventListener("click", () => { caseN++; if(caseN < N5_CASES.length) showCase(); else finish(); });
+      }));
+    }
+    function finish(){
+      pb.innerHTML = '<div class="center"><div class="medal">' + meta.icon + "</div>" +
+        '<h2>Diagnóstico completo</h2><p class="sub">Conexão para o Reflection 2: os falhas de <b>vinculação</b> do VQA ecoam as limitações composicionais do CLIP (Parte 1) — ambos são fracos em <b>relações</b>, fortes em <b>conceitos isolados</b>. E lembre: se a recuperação do CLIP errar a imagem, o BLIP responderá com confiança sobre a imagem <b>errada</b> — erros se propagam pelo pipeline.</p></div>';
+      stageComplete(meta, first, 50);
+    }
+    showCase();
+  }
+}
+
+/* ================= N6 — MCP ================= */
+const N6_PIPE = [
+  {c:"client.py conecta ao server.py via <b>stdio</b>", d:"transporte padrão"},
+  {c:"session.initialize() + descoberta: list_tools(), list_resources()", d:"o cliente aprende o que existe"},
+  {c:'Cliente chama <code>search_images("um carro vermelho")</code>', d:"tool 1"},
+  {c:"Servidor embute a consulta com <b>CLIP</b> e compara com o dataset", d:"busca semântica"},
+  {c:"Servidor retorna o <code>image_id</code> mais similar", d:"resultado da busca"},
+  {c:'Cliente chama <code>ask_about_image(image_id, "What color is the car?")</code>', d:"tool 2"},
+  {c:"<b>BLIP</b> responde e o log é salvo no subdiretório", d:"fim do pipeline"}
+];
+const N6_MATCH = [
+  {c:"Resources", d:"Dados que o servidor expõe — o dataset de 10–20 pares imagem–texto"},
+  {c:"Tools", d:"Funções chamáveis com contrato tipado: search_images e ask_about_image"},
+  {c:"Prompts", d:"Templates reutilizáveis para gerar consultas multimodais"},
+  {c:"Transporte stdio", d:"Canal padrão cliente ↔ servidor no mesmo host, via stdin/stdout"},
+  {c:"Discovery", d:"O cliente aprende capacidades em tempo de execução, sem acoplar à implementação"}
+];
+function buildN6(el, meta, first){
+  el.innerHTML = '<div class="card"><div class="kicker">Parte A · TODO 3</div>' +
+    '<h2>Monte o pipeline cliente-servidor</h2>' +
+    '<p class="sub">O MCP não é um modelo de visão — é a <b>interface de integração</b>. Clique nos blocos na ordem em que acontecem na execução real:</p>' +
+    '<div class="pipe" id="n6-pipe"></div>' +
+    '<div class="pool" id="n6-pool"></div>' +
+    '<div class="fb" id="n6-fbA"></div></div>' +
+    '<div class="card" id="n6-partB" style="display:none"></div>';
+  const poolOrder = shuffle(N6_PIPE.map((p, i) => i));
+  $("#n6-pipe").innerHTML = N6_PIPE.map((p, i) => '<div class="pipe-slot" data-i="' + i + '">etapa ' + (i+1) + "</div>").join("");
+  $("#n6-pool").innerHTML = poolOrder.map(i => '<button class="blk" data-i="' + i + '"><span class="ord" style="display:none"></span>' + p_code(N6_PIPE[i].c) + "</button>").join("");
+  function p_code(s){ return s; }
+  let step = 0, mistakes = 0;
+  $$("#n6-pool .blk").forEach(b => b.addEventListener("click", () => {
+    if(b.disabled) return;
+    const i = +b.dataset.i;
+    if(i === step){
+      const slot = $('#n6-pipe .pipe-slot[data-i="' + i + '"]');
+      slot.classList.add("filled");
+      slot.innerHTML = '<span class="st">✓</span>' + N6_PIPE[i].c + ' <span style="color:var(--dim);font-size:.72rem">· ' + N6_PIPE[i].d + "</span>";
+      b.disabled = true;
+      step++;
+      register(true);
+      if(first){ addXP(20); toast("🔌 Etapa " + step + "/7 correta · +20 XP"); }
+      if(step === 7){
+        $("#n6-fbA").className = "fb info";
+        $("#n6-fbA").innerHTML = "<b>Pipeline de pé!</b> Note: o cliente chama as tools <b>sem conhecer a implementação interna</b> — só o contrato tipado. Isso é o que MCP compra. Falta saber nomear as peças: Parte B.";
+        partB();
+      }
+    } else {
+      b.classList.add("err"); setTimeout(() => b.classList.remove("err"), 500);
+      mistakes++;
+      register(false);
+    }
+  }));
+  function partB(){
+    const pb = $("#n6-partB");
+    pb.style.display = "block";
+    pb.innerHTML = '<div class="kicker">Parte B · Vocabulário MCP</div><h2>Combine conceito e definição</h2>' +
+      '<p class="sub">Clique em um conceito e depois na definição correspondente.</p>' +
+      '<div class="match-grid"><div id="n6-concepts"></div><div id="n6-defs"></div></div>' +
+      '<div class="fb" id="n6-fbB"></div>';
+    const cs = shuffle(N6_MATCH.map((m, i) => Object.assign({i}, m)));
+    const ds = shuffle(N6_MATCH.map((m, i) => Object.assign({i}, m)));
+    $("#n6-concepts").innerHTML = cs.map(m => '<button class="opt" data-k="' + m.i + '"><b>' + m.c + "</b></button>").join("");
+    $("#n6-defs").innerHTML = ds.map(m => '<button class="opt" data-k="' + m.i + '">' + m.d + "</button>").join("");
+    let sel = null, matched = 0;
+    function wire(side){
+      $$(side + " .opt").forEach(b => b.addEventListener("click", () => {
+        if(b.classList.contains("correct")) return;
+        $$(side + " .opt").forEach(x => x.classList.remove("picked"));
+        b.classList.add("picked");
+        sel = {k: +b.dataset.k, b};
+        if($("#n6-concepts .opt.picked") && $("#n6-defs .opt.picked")) tryMatch();
+      }));
+    }
+    function tryMatch(){
+      const c = $("#n6-concepts .opt.picked"), d = $("#n6-defs .opt.picked");
+      const ok = c.dataset.k === d.dataset.k;
+      register(ok);
+      if(ok){
+        c.classList.add("correct"); d.classList.add("correct");
+        c.classList.remove("picked"); d.classList.remove("picked");
+        c.disabled = true; d.disabled = true;
+        matched++;
+        if(first){ addXP(22); toast("🔗 " + N6_MATCH[+c.dataset.k].c + " · +22 XP (" + matched + "/5)"); }
+        sel = null;
+        if(matched === 5) finish();
+      } else {
+        c.classList.add("wrong"); d.classList.add("wrong");
+        setTimeout(() => { c.classList.remove("wrong","picked"); d.classList.remove("wrong","picked"); }, 700);
+        sel = null;
+      }
+    }
+    wire("#n6-concepts"); wire("#n6-defs");
+    function finish(){
+      const perfect = mistakes === 0;
+      if(first && perfect){ addXP(50); toast("🏆 Pipeline sem nenhum erro! +50 XP", true); }
+      $("#n6-fbB").className = "fb info";
+      $("#n6-fbB").innerHTML = "<b>Vocabulário MCP dominado.</b> Resposta para o Reflection 3: MCP padroniza <b>descoberta</b>, <b>contratos tipados</b> e <b>transporte</b> — uma chamada de função comum não expõe capacidades a agentes externos nem se descobre em tempo de execução. Erros ainda se propagam (busca errada → resposta errada): um agente confiável precisa de boas descrições de tool, validação de entrada e tratamento de erro." +
+        '<div class="mt8">🧰 O esqueleto completo de <b>server.py</b> e <b>client.py</b> está no Kit (botão 🧰 no topo).</div>';
+      stageComplete(meta, first, 50);
+    }
+  }
+}
+
+/* ================= N7 — CHECKPOINT ================= */
+const N7_CHECK = [
+  "Notebook executado de ponta a ponta, com saídas preservadas",
+  "TODO 1a: 10+ pares imagem–texto, matriz de similaridade e plot t-SNE/UMAP",
+  "TODO 1b: zero-shot com 5+ imagens, incluindo casos ambíguos",
+  "TODO 1c: pares composicionais e de atributos com escores lado a lado",
+  "TODO 2: VQA com tabela dos 3 níveis de pergunta",
+  "Análise de falhas: percepção vs raciocínio vs alucinação",
+  "mcp_multimodal/server.py: FastMCP com Resources, 2 Tools e Prompt",
+  "mcp_multimodal/client.py: descoberta + search_images + ask_about_image",
+  "Logs cliente-servidor salvos no subdiretório",
+  "Reflexões 1, 2, 3 e final respondidas no notebook",
+  "Pronto para defender cada linha do código (mesmo o gerado por IA)"
+];
+const N7_REFL = [
+  {q:"Reflection 1 · CLIP", a:"A diagonal venceu nos pares limpos; falhou onde havia ambiguidade ou legenda genérica. O zero-shot acertou conceitos comuns e errou casos incomuns. Nos pares composicionais os escores quase empataram: o CLIP representa significado como um <b>saco de conceitos</b> — presença de objetos importa muito, ordem das palavras e vínculo de atributos quase nada."},
+  {q:"Reflection 2 · VQA", a:"Confiável em percepção simples; oscilou em raciocínio; instável em conhecimento de mundo. As falhas foram dos dois tipos: percepção (atributo errado) e raciocínio (viu, concluiu mal), além de alucinação em perguntas que pressupõem objetos ausentes. As falhas de vinculação ecoam exatamente as limitações composicionais do CLIP da Parte 1."},
+  {q:"Reflection 3 · MCP", a:"MCP padroniza <b>descoberta</b> (listar resources/tools/prompts em runtime), <b>contratos tipados</b> (schemas das tools) e <b>transporte</b> (stdio) — nada disso uma chamada de função comum oferece a agentes externos. O pipeline foi coerente, mas erros se propagam: recuperação errada → resposta errada com confiança. Um agente confiável precisa de descrições claras de tool, validação de entrada e tratamento de erro."},
+  {q:"Final · Conectando as três camadas", a:"O <b>espaço compartilhado</b> do CLIP torna o significado comparável: é ele que permite busca semântica e recuperação (consulta em texto → imagem certa). O <b>VQA</b> transforma a imagem recuperada em resposta fundamentada, fechando a lacuna entre \u201cencontrar\u201d e \u201centender\u201d. O <b>MCP</b> embrulha as duas capacidades numa interface padrão descobrível, tipada e transportável — transformando um notebook em um serviço que qualquer agente pode usar."}
+];
+function buildN7(el, meta, first){
+  const checked = N7_CHECK.filter((c, i) => S.check[i]).length;
+  el.innerHTML = '<div class="card"><div class="kicker">Checkpoint · 29 pontos</div>' +
+    '<h2>Lista de entrega</h2>' +
+    '<p class="sub">Confira contra o enunciado antes de submeter. O rubrica premia quem vai além do mínimo: mais testes, hipóteses registradas e evidências.</p>' +
+    '<div id="n7-checks" class="mt14"></div>' +
+    '<div class="fb" id="n7-fbcheck"></div></div>' +
+    '<div class="card"><h2>🪞 Assistente de reflexão</h2>' +
+    '<p class="sub">Compare sua resposta com uma resposta forte antes de escrever a sua no notebook (as respostas aqui são referências — as suas devem citar <b>seus</b> resultados).</p>' +
+    '<div id="n7-refl" class="mt14"></div></div>' +
+    '<div class="card center"><h2>Flags da operação</h2>' +
+    '<div class="scoreboard"><div class="sc"><b id="n7-xp">0</b><span>XP</span></div><div class="sc"><b id="n7-bad">0/7</b><span>medalhas</span></div><div class="sc"><b id="n7-acc">0%</b><span>precisão</span></div></div>' +
+    '<div class="rowflex mt18"><button class="btn primary" id="n7-final">🏁 Encerrar operação</button></div></div>';
+  function renderChecks(){
+    $("#n7-checks").innerHTML = N7_CHECK.map((c, i) => '<label class="check' + (S.check[i] ? " done" : "") + '"><input type="checkbox" data-i="' + i + '"' + (S.check[i] ? " checked" : "") + "><span>" + c + "</span></label>").join("");
+    $$("#n7-checks input").forEach(cb => cb.addEventListener("change", () => {
+      const i = +cb.dataset.i;
+      const was = !!S.check[i];
+      S.check[i] = cb.checked; save();
+      cb.closest(".check").classList.toggle("done", cb.checked);
+      if(cb.checked && !was){
+        if(first){ addXP(10); }
+        const total = N7_CHECK.filter((c, j) => S.check[j]).length;
+        toast("☑ " + total + "/" + N7_CHECK.length + " itens · +10 XP");
+        if(total === N7_CHECK.length){
+          if(first){ addXP(100); toast("📦 Checklist completo! +100 XP", true); confetti(); }
+          $("#n7-fbcheck").className = "fb ok";
+          $("#n7-fbcheck").innerHTML = "<b>Entrega completa!</b> Confira também: nome e data no cabeçalho do notebook, imagens em <code>./images/</code> e o subdiretório <code>mcp_multimodal/</code> com os logs.";
+        }
+      }
+    }));
+  }
+  renderChecks();
+  $("#n7-refl").innerHTML = N7_REFL.map((r, i) => '<div class="refl" id="rf' + i + '"><button class="rq">' + r.q + '<span class="tg">ver resposta forte ▾</span></button><div class="ra">' + r.a + "</div></div>").join("");
+  $$("#n7-refl .refl").forEach(d => d.querySelector(".rq").addEventListener("click", () => {
+    d.classList.toggle("open");
+    d.querySelector(".tg").textContent = d.classList.contains("open") ? "ocultar ▴" : "ver resposta forte ▾";
+  }));
+  $("#n7-xp").textContent = S.xp;
+  $("#n7-bad").textContent = STAGES.filter(s => S.done[s.id]).length + "/7";
+  $("#n7-acc").textContent = (S.tot ? Math.round(S.hit / S.tot * 100) : 0) + "%";
+  $("#n7-final").addEventListener("click", () => {
+    if(!S.done["n7"]){
+      S.done["n7"] = true; save();
+      if(first){ addXP(50); toast("🏅 Medalha final: <b>Entrega Blindada</b> · +50 XP", true); confetti(); }
+      renderBadges();
+    }
+    showFinal();
+  });
+}
+
+/* ================= KIT ================= */
+const KIT = [
+  {t:"TODO 1a — Matriz de similaridade + t-SNE", d:"Embuta as duas modalidades, calcule o cosseno (vetores já normalizados → produto escalar) e verifique a diagonal.",
+   code:`import numpy as np
+import matplotlib.pyplot as plt
+
+# images: 10+ PIL.Image | descriptions: legendas na mesma ordem
+I = embed_images(images)        # [N, D] normalizado (função do Setup)
+T = embed_texts(descriptions)   # [N, D] normalizado
+
+S = (I @ T.T).cpu().numpy()     # produto escalar = cosseno
+
+fig, ax = plt.subplots(figsize=(7, 6))
+im = ax.imshow(S, cmap="viridis", vmin=0, vmax=1)
+ax.set_xticks(range(len(descriptions)))
+ax.set_xticklabels(descriptions, rotation=45, ha="right", fontsize=8)
+ax.set_yticks(range(len(images)))
+ax.set_yticklabels(["img " + str(i) for i in range(len(images))], fontsize=8)
+for i in range(S.shape[0]):
+    for j in range(S.shape[1]):
+        ax.text(j, i, str(S[i, j].round(2)), ha="center", va="center", fontsize=7,
+                color="white" if S[i, j] > 0.5 else "black")
+fig.colorbar(im, ax=ax, label="similaridade do cosseno")
+ax.set_title("Matriz imagem x texto — a diagonal domina?")
+plt.show()
+
+# Investigar células fora da diagonal que venceram:
+for i, linha in enumerate(S):
+    j = int(np.argmax(linha))
+    if j != i:
+        print("img", i, "-> melhor par:", descriptions[j], float(linha[j]))`},
+  {t:"TODO 1a — Mapa t-SNE (imagens + textos juntos)", d:"Empilhe os dois conjuntos de vetores e projete em 2D; cor = conceito, marcador = modalidade.",
+   code:`from sklearn.manifold import TSNE
+
+X = np.vstack([I.cpu().numpy(), T.cpu().numpy()])   # imagens em cima, textos embaixo
+proj = TSNE(n_components=2, perplexity=5, random_state=42).fit_transform(X)
+
+n = len(images)
+concepts = [d["concept"] for d in dataset]           # cor por conceito
+plt.figure(figsize=(8, 6))
+for c in set(concepts):
+    pts_img = [proj[k] for k in range(n) if concepts[k] == c]
+    pts_txt = [proj[n + k] for k in range(n) if concepts[k] == c]
+    plt.scatter(*zip(*pts_img), marker="o", label=c + " (img)")
+    plt.scatter(*zip(*pts_txt), marker="^", label=c + " (txt)")
+plt.legend(bbox_to_anchor=(1.02, 1), loc="upper left")
+plt.title("Espaço compartilhado do CLIP em 2D (exploratório!)")
+plt.tight_layout(); plt.show()`},
+  {t:"TODO 1b — Classificação zero-shot", d:"Rótulos como texto → argmax da similaridade → probabilidade relativa às classes escolhidas.",
+   code:`prompts = ["a photo of a cat", "a photo of a dog", "a photo of a car",
+           "a photo of a building", "a photo of a person", "a photo of food"]
+
+with torch.no_grad():
+    text_feats = embed_texts(prompts)             # [C, D]
+    image_feats = embed_images(images_to_test)    # [N, D]
+    logits = image_feats @ text_feats.T           # cossenos [N, C]
+    probs = logits.softmax(dim=-1)                # RELATIVO às classes escolhidas
+
+for i, img in enumerate(images_to_test):
+    k = int(logits[i].argmax())
+    print(img_path[i], "->", prompts[k],
+          "| p =", round(float(probs[i, k]), 3),
+          "| cos =", round(float(logits[i, k]), 3))`},
+  {t:"TODO 1c — Composição e vínculo de atributos", d:"Pares controlados na mesma imagem; imprima os escores lado a lado e documente.",
+   code:`pares = [
+    ("dog_chasing_cat.jpg", "a dog chasing a cat", "a cat chasing a dog"),
+    ("red_car_blue_house.jpg", "a red car and a blue house", "a blue car and a red house"),
+]
+img_map = {p: Image.open("./images/" + p).convert("RGB") for p, _, _ in pares}
+
+for nome, pa, pb in pares:
+    P = embed_texts([pa, pb])
+    e = embed_images([img_map[nome]])
+    s = (e @ P.T).squeeze(0)
+    print(nome)
+    print("  ", pa, "=", round(float(s[0]), 4))
+    print("  ", pb, "=", round(float(s[1]), 4))
+    print("  diferença:", round(float(s[0] - s[1]), 4), "-> saco de conceitos?")`},
+  {t:"TODO 2 — VQA com BLIP", d:"ask(image, question) -> answer; rode os 3 níveis e monte a tabela com análise de falhas.",
+   code:`from transformers import BlipProcessor, BlipForQuestionAnswering
+
+vqa_proc = BlipProcessor.from_pretrained("Salesforce/blip-vqa-base")
+vqa_model = BlipForQuestionAnswering.from_pretrained(
+    "Salesforce/blip-vqa-base").to(DEVICE).eval()
+
+def ask(image, question):
+    inp = vqa_proc(image, question, return_tensors="pt").to(DEVICE)
+    with torch.no_grad():
+        out = vqa_model.generate(**inp, max_new_tokens=20)
+    return vqa_proc.decode(out[0], skip_special_tokens=True)
+
+testes = [  # (imagem, pergunta, nível, resposta esperada)
+    (img_carro, "What color is the car?", "percepção", "vermelho"),
+    (img_grupo, "How many people are in the image?", "percepção", "3"),
+    (img_cozinha, "What is the person likely doing?", "raciocínio", "cozinhar"),
+    (img_neve, "What season does this look like?", "raciocínio", "inverno"),
+    (img_torre, "What country might this be in?", "mundo", "França"),
+]
+for img, q, nivel, esperada in testes:
+    resp = ask(img, q)
+    print("[", nivel, "]", q, "| esperada:", esperada, "| obtida:", resp)`},
+  {t:"TODO 3 — server.py (FastMCP)", d:"Resources + 2 Tools + Prompt; execute com transporte stdio.",
+   code:`# mcp_multimodal/server.py
+from mcp.server.fastmcp import FastMCP
+from PIL import Image
+
+mcp = FastMCP("multimodal-lab")
+
+DATASET = [  # Resources: 10-20 pares imagem-texto
+    {"id": "img_001", "path": "./images/cat.jpg",  "caption": "a photo of a cat"},
+    {"id": "img_002", "path": "./images/car.jpg",  "caption": "a photo of a car"},
+    # ... complete até 10-20 pares
+]
+PATH_BY_ID = {d["id"]: d["path"] for d in DATASET}
+
+@mcp.resource("dataset://images")
+def get_dataset() -> list:
+    return DATASET
+
+@mcp.tool()
+def search_images(query: str, top_k: int = 3) -> list:
+    """Busca semântica: texto -> imagens mais similares via CLIP."""
+    q = embed_texts([query])
+    caps = embed_texts([d["caption"] for d in DATASET])
+    sims = (q @ caps.T).squeeze(0)
+    rank = sims.argsort(descending=True)[:top_k]
+    return [{"id": DATASET[i]["id"], "caption": DATASET[i]["caption"],
+             "score": float(sims[i])} for i in rank]
+
+@mcp.tool()
+def ask_about_image(image_id: str, question: str) -> str:
+    """VQA (BLIP) sobre a imagem recuperada."""
+    img = Image.open(PATH_BY_ID[image_id]).convert("RGB")
+    return ask(img, question)
+
+@mcp.prompt()
+def multimodal_query(topic: str) -> str:
+    return ("Find images about '" + topic + "'. For the best match, "
+            "ask a follow-up question about what is happening in the scene.")
+
+if __name__ == "__main__":
+    mcp.run(transport="stdio")`},
+  {t:"TODO 3 — client.py (stdio + descoberta)", d:"Conecta, descobre capacidades, busca e pergunta — o teste fim-a-fim que gera os logs.",
+   code:`# mcp_multimodal/client.py
+import asyncio, json
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+async def main():
+    params = StdioServerParameters(command="python", args=["server.py"])
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            # 1) descoberta de capacidades
+            tools = await session.list_tools()
+            print("tools:", [t.name for t in tools.tools])
+            print("resources:", await session.list_resources())
+            # 2) busca semântica
+            hits = await session.call_tool(
+                "search_images", {"query": "a red car", "top_k": 2})
+            print("busca:", hits.content[0].text)
+            # 3) VQA sobre a imagem recuperada
+            res = await session.call_tool(
+                "ask_about_image",
+                {"image_id": "img_002", "question": "What color is the car?"})
+            print("vqa:", res.content[0].text)
+
+asyncio.run(main())`}
+];
+function renderKit(){
+  $("#kit-list").innerHTML = KIT.map((k, i) => '<div class="kit-item" id="kit' + i + '">' +
+    '<button class="kh">' + k.t + '<span class="ar">▶</span></button>' +
+    '<div class="kb"><div class="kdesc">' + k.d + '</div>' +
+    '<pre>' + esc(k.code) + '</pre>' +
+    '<div class="mt8"><button class="btn small ghost" data-copy="' + i + '">📋 Copiar código</button></div></div></div>').join("");
+  $$("#kit-list .kit-item").forEach(item => item.querySelector(".kh").addEventListener("click", () => item.classList.toggle("open")));
+  $$("#kit-list [data-copy]").forEach(b => b.addEventListener("click", () => {
+    const code = KIT[+b.dataset.copy].code;
+    const done = () => toast("📋 Código copiado — cole no notebook e adapte");
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(code).then(done, () => fallbackCopy(code, done));
+    } else fallbackCopy(code, done);
+  }));
+}
+function fallbackCopy(text, done){
+  const ta = document.createElement("textarea");
+  ta.value = text; document.body.appendChild(ta);
+  ta.select(); try{ document.execCommand("copy"); done(); }catch(e){ toast("Copie manualmente: selecione o código"); }
+  ta.remove();
+}
+
+/* ================= INIT ================= */
+const BUILDERS = {n1:buildN1, n2:buildN2, n3:buildN3, n4:buildN4, n5:buildN5, n6:buildN6, n7:buildN7};
+$("#btnstart").addEventListener("click", () => show("hub"));
+$("#btnhome").addEventListener("click", () => { renderHub(); show("hub"); });
+$("#stg-back").addEventListener("click", () => { renderHub(); show("hub"); });
+$("#stg-next").addEventListener("click", () => {
+  const i = STAGES.findIndex(s => s.id === curStage.id);
+  if(i < STAGES.length - 1) openStage(STAGES[i + 1].id); else { renderHub(); show("hub"); }
+});
+$("#btnkit").addEventListener("click", () => $("#kit-drawer").classList.add("open"));
+$("#kit-close").addEventListener("click", () => $("#kit-drawer").classList.remove("open"));
+$("#kit-veil").addEventListener("click", () => $("#kit-drawer").classList.remove("open"));
+$("#f-review").addEventListener("click", () => { renderHub(); show("hub"); });
+$("#f-kit").addEventListener("click", () => $("#kit-drawer").classList.add("open"));
+let resetArm = false;
+$("#btnreset").addEventListener("click", () => {
+  if(!resetArm){ resetArm = true; toast("⚠ Clique de novo para zerar todo o progresso"); setTimeout(() => resetArm = false, 3000); return; }
+  try{ localStorage.removeItem(SKEY); }catch(e){}
+  S = loadState(); updateHUD(); renderBadges(); renderHub(); show("hub"); toast("Progresso zerado");
+});
+updateHUD(); renderBadges(); renderHub(); renderKit();
+</script>
+</body>
+</html>
